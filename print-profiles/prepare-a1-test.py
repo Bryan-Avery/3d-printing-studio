@@ -45,7 +45,7 @@ def petg(name):
     raise FileNotFoundError(name)
 filaments = [petg("Bambu PETG Basic"), petg("Bambu PETG Matte"), petg("Bambu PETG Basic")]
 colors = ["#132B4F", "#A3DA27", "#858B91"]
-process.update({"layer_height":"0.16","wall_loops":"3","sparse_infill_density":"15%","enable_support":"0","brim_type":"no_brim","enable_prime_tower":"1"})
+process.update({"layer_height":"0.16","wall_loops":"3","sparse_infill_density":"15%","enable_support":"0","support_type":"tree(auto)","support_on_build_plate_only":"1","brim_type":"no_brim","enable_prime_tower":"1","enable_arc_fitting":"0"})
 # Use machine, process and three original Bambu PETG factory profiles.
 metadata = {"type","name","from","setting_id","instantiation","description","compatible_printers","compatible_prints","compatible_printers_condition","compatible_prints_condition","renamed_from"}
 config = {k:v for p in (machine,process) for k,v in p.items() if k not in metadata}
@@ -72,23 +72,64 @@ verts=[tuple(float(v.get(a)) for a in ("x","y","z")) for v in model.findall(".//
 lo=[min(v[i] for v in verts) for i in range(3)]
 hi=[max(v[i] for v in verts) for i in range(3)]
 tx,ty=128-(lo[0]+hi[0])/2,128-(lo[1]+hi[1])/2
-model.find(".//{*}build/{*}item").set("transform",f"1 0 0 0 1 0 0 0 1 {tx} {ty} {-lo[2]}")
-data["3D/3dmodel.model"]=ET.tostring(model,encoding="utf-8",xml_declaration=True)
+# Classify triangles by separated physical print layout regions. Retain original geometry and all colour boundaries.
+def region(v):
+    x,y,z=map(float,(v.get("x"),v.get("y"),v.get("z")))
+    if x>40 and y<0: return "head"
+    if x<-45: return "wing-left"
+    if x>45 and y>0: return "wing-right"
+    if -36<x<36: return "body"
+    raise ValueError(f"Unexpected mesh location: {x}, {y}, {z}")
+resources=model.find("{*}resources")
+build=model.find("{*}build")
+source=[ob for ob in resources.findall("{*}object") if ob.find("{*}mesh") is not None]
+for ob in resources.findall("{*}object"): resources.remove(ob)
+for item in list(build): build.remove(item)
 settings=ET.Element("config")
 def meta(parent,key,value):
     ET.SubElement(parent,"metadata",key=key,value=str(value))
-obj=ET.SubElement(settings,"object",id="5")
-meta(obj,"name","Tayka Flex")
-meta(obj,"extruder","1")
-for i,n in enumerate(["navy","lime","grey"],2):
-    part=ET.SubElement(obj,"part",id=str(i),subtype="normal_part")
-    meta(part,"name",n)
-    meta(part,"extruder",i-1)
 plate=ET.SubElement(settings,"plate")
 meta(plate,"plater_id","1")
-meta(plate,"plater_name","Tayka Flex A1 test")
-inst=ET.SubElement(plate,"model_instance")
-for k,v in (("object_id",5),("instance_id",0),("identify_id",1)): meta(inst,k,v)
+meta(plate,"plater_name","Selective head supports A1 test")
+next_id=10
+original_count=0
+new_count=0
+for n in source: original_count+=len(n.findall(".//{*}triangle"))
+for group, label in (("body","Tayka Flex linked body"),("head","Tayka Flex head"),("wing-left","Tayka Flex left wing"),("wing-right","Tayka Flex right wing")):
+    assembly_id=str(next_id);next_id+=1
+    obj=ET.Element("object",id=assembly_id);settings.insert(len(settings)-1,obj)
+    meta(obj,"name",label);meta(obj,"extruder",1)
+    meta(obj,"enable_support",1 if group=="head" else 0)
+    assembly=ET.Element(f"{{{NS}}}object",id=assembly_id,type="model",name=label)
+    components=ET.SubElement(assembly,f"{{{NS}}}components")
+    for slot, original in enumerate(source,1):
+        vs=original.findall(".//{*}vertex"); triangles=original.findall(".//{*}triangle")
+        ids=[region(v) for v in vs]
+        tris=[]
+        for tri in triangles:
+            idx=[int(tri.get(k)) for k in ("v1","v2","v3")]
+            groups={ids[i] for i in idx}
+            assert len(groups)==1, "Triangle crosses physical region"
+            if group in groups: tris.append(idx)
+        if not tris: continue
+        new_count+=len(tris)
+        used=sorted(set(i for tri in tris for i in tri));remap={old:i for i,old in enumerate(used)}
+        vid=str(next_id);next_id+=1
+        color_obj=ET.SubElement(resources,f"{{{NS}}}object",id=vid,type="model",name=original.get("name"),pid="1",pindex=str(slot-1))
+        mesh=ET.SubElement(color_obj,f"{{{NS}}}mesh")
+        vs_out=ET.SubElement(mesh,f"{{{NS}}}vertices");ts_out=ET.SubElement(mesh,f"{{{NS}}}triangles")
+        for i in used: ET.SubElement(vs_out,f"{{{NS}}}vertex",vs[i].attrib)
+        for tri in tris: ET.SubElement(ts_out,f"{{{NS}}}triangle",dict(zip(("v1","v2","v3"),[str(remap[i]) for i in tri])))
+        ET.SubElement(components,f"{{{NS}}}component",objectid=vid)
+        part=ET.SubElement(obj,"part",id=vid,subtype="normal_part")
+        meta(part,"name",original.get("name"));meta(part,"extruder",slot)
+    resources.append(assembly)
+    ET.SubElement(build,f"{{{NS}}}item",objectid=assembly_id,transform=f"1 0 0 0 1 0 0 0 1 {tx} {ty} {-lo[2]}")
+    inst=ET.SubElement(plate,"model_instance")
+    for k,v in (("object_id",assembly_id),("instance_id",0),("identify_id",assembly_id)): meta(inst,k,v)
+assert original_count==new_count
+print("All",new_count,"original triangles preserved across four objects; head supports only",flush=True)
+data["3D/3dmodel.model"]=ET.tostring(model,encoding="utf-8",xml_declaration=True)
 data["Metadata/model_settings.config"]=ET.tostring(settings,encoding="utf-8",xml_declaration=True)
 data["Metadata/project_settings.config"]=json.dumps(config,indent=2).encode()
 types=ET.fromstring(data["[Content_Types].xml"])

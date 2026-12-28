@@ -29,7 +29,7 @@ jobs:
           chmod +x ./*.AppImage
           ./*.AppImage --appimage-extract > /dev/null
           find squashfs-root -name 'Bambu Lab A1 0.4 nozzle.json'
-      - name: Prepare Bambu A1 multicolour PETG test project
+      - name: Prepare separate body, head and wing objects
         run: python3 print-profiles/prepare-a1-test.py "$RUNNER_TEMP/bambu/squashfs-root" test-results/swimtayka-tayka-flex-v0.4.0.3mf test-results
       - name: Slice with Bambu Studio
         run: |
@@ -39,7 +39,7 @@ jobs:
           xvfb-run -a "$studio" --help > test-results/cli-help.txt 2>&1
           cd test-results
           xvfb-run -a "$studio" --debug 2 --arrange 0 --allow-multicolor-oneplate --slice 0 --outputdir "$PWD" --export-3mf a1-sliced-test.3mf a1-test-input.3mf 2>&1 | tee slice.log
-      - name: Check sliced plate, colours and support features
+      - name: Check sliced plate, colours and hinge support exclusion
         run: python3 print-profiles/verify-a1-slice.py test-results/a1-sliced-test.3mf | tee test-results/slice-report.txt
       - name: Store private test run evidence (no release)
         if: always()
