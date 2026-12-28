@@ -8,6 +8,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash
 jobs:
   slice:
     runs-on: ubuntu-24.04
@@ -41,7 +44,7 @@ jobs:
           xvfb-run -a "$studio" --debug 2 --arrange 0 --allow-multicolor-oneplate --slice 0 --outputdir "$PWD" --export-3mf a1-sliced-test.3mf a1-test-input.3mf 2>&1 | tee slice.log
       - name: Check sliced plate, colours and hinge support exclusion
         run: python3 print-profiles/verify-a1-slice.py test-results/a1-sliced-test.3mf | tee test-results/slice-report.txt
-      - name: Store private test run evidence (no release)
+      - name: Store test run evidence (no release)
         if: always()
         uses: actions/upload-artifact@v4
         with:
