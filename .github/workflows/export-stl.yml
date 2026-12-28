@@ -39,6 +39,17 @@ jobs:
       - name: Render and validate models
         id: export
         run: xvfb-run -a python3 scripts/export_stl.py
+      - name: Validate mesh topology and dimensions
+        id: mesh
+        run: python3 scripts/validate_models.py
+      - name: Upload validation report
+        if: always() && (steps.mesh.outcome == 'success' || steps.mesh.outcome == 'failure')
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-validation
+          path: build/validation/report.json
+          if-no-files-found: warn
+          retention-days: 30
       - name: Upload STL files
         if: steps.export.outputs.count != '0'
         uses: actions/upload-artifact@v4

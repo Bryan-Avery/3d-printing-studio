@@ -35,7 +35,7 @@ See [Design and printing guide](documentation/printing-guide.md) for conventions
 
 The **Generate STL files** workflow runs when models, shared libraries or the exporter change on the main branch, on relevant pull requests, or when manually dispatched from the [Actions tab](https://github.com/Bryan-Avery/3d-printing-studio/actions).
 
-It checks out the source on a GitHub-hosted Ubuntu runner, renders each `.scad` design with OpenSCAD and validates the generated binary STL files. The `stl-models` ZIP artifact is retained for 30 days. Open a successful run and download it from **Artifacts**. Paths inside the artifact mirror the model categories.
+It checks out the source on a GitHub-hosted Ubuntu runner, renders each `.scad` design with OpenSCAD, checks the binary STL files and validates the mesh topology. The `stl-models` ZIP artifact is retained for 30 days. Open a successful run and download it from **Artifacts**. Paths inside the artifact mirror the model categories.
 
 A 20 mm calibration cube is included as a first working example. Keep shared modules under `libraries/`; every `.scad` file in `designs/` must render a standalone 3D model.
 
@@ -45,7 +45,11 @@ To render locally with OpenSCAD installed:
 python3 scripts/export_stl.py
 ```
 
-Output is saved under `build/stl/`, not committed back into Git. The exporter checks structural integrity of binary STL files, not whether they are manifold, dimensionally accurate, or safe for their intended use. Always preview in Bambu Studio before printing.
+Output is saved under `build/stl/`, not committed back into Git. Run `python3 scripts/validate_models.py` after exporting locally. The CI job fails on malformed or empty STL files, degenerate and duplicate triangles, open or non-manifold edges and vertices, inconsistent winding, or non-positive enclosed signed volume. Axis-aligned dimensions exceeding the A1's nominal 256 × 256 × 256 mm build volume generate warnings rather than blocking exports, because reorientation, scaling or splitting may help.
+
+Download the `model-validation` artifact for per-model triangle counts, dimensions, signed volume, errors and warnings. The report is uploaded when mesh validation completes, even when it finds errors; malformed files or render failures may instead fail at the earlier export step. Invalid mesh builds do not publish STL artifacts.
+
+Validation uses exact exported vertex coordinates; it does not repair models or fully detect self-intersections, inter-shell orientation problems, mechanical suitability or printability. Always preview in Bambu Studio before printing.
 
 ## Licence
 
