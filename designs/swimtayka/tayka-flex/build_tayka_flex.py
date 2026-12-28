@@ -19,12 +19,12 @@ def material(name, hex):
     lin=[v/12.92 if v<=0.04045 else ((v+0.055)/1.055)**2.4 for v in c]
     m=bpy.data.materials.new(name); m.diffuse_color=(*lin,1); m.use_nodes=True
     bs=m.node_tree.nodes.get("Principled BSDF")
-    bs.inputs["Base Color"].default_value=(*lin,1); bs.inputs["Roughness"].default_value=.37
+    bs.inputs["Base Color"].default_value=(*lin,1); bs.inputs["Roughness"].default_value=.51
     return m
-MATS={"navy":material("01 | PETG Basic – Navy Blue #30604","17365D"),
-      "lime":material("02 | PETG Matte – Lime #35500","AEDC35"),
+MATS={"navy":material("01 | PETG Basic – Navy Blue #30604","132B4F"),
+      "lime":material("02 | PETG Matte – Lime #35500","A3DA27"),
       "grey":material("03 | PETG Basic – Gray #30107","858B91")}
-HEX={"navy":"17365D","lime":"AEDC35","grey":"858B91"}
+HEX={"navy":"132B4F","lime":"A3DA27","grey":"858B91"}
 
 def active(o):
     bpy.ops.object.select_all(action="DESELECT")
@@ -185,40 +185,125 @@ def colour_layer(solids,key,ob):
             solids[other]=boolop(solids[other],ob,"DIFFERENCE",False)
     solids[key]=boolop(solids.get(key),ob,"UNION")
 
-# A five-part curved envelope. Width and vertical height decay along a parabola.
-# Body shell ends leave an 11.8 mm gap; the eye and flared pin occupy this gap.
+# The shared fairing envelope follows one streamlined, flattened duck silhouette.
+# Each independent link is a close-fitting slice of the same loft, with rounded
+# join edges and a concealed relief around the captive centre hinge.
+def interp(keys,y):
+    # Monotone cubic Hermite interpolation for a fair surface with no ripples
+    # or overshoot from arbitrarily spaced envelope stations.
+    slope=[(w-v)/(b-a) for (a,v),(b,w) in zip(keys,keys[1:])]
+    tangent=[slope[0]]
+    for l,r in zip(slope,slope[1:]):
+        tangent.append(0 if l*r<=0 else 2*l*r/(l+r))
+    tangent.append(slope[-1])
+    for i,((a,v),(b,w)) in enumerate(zip(keys,keys[1:])):
+        if a<=y<=b:
+            h=b-a;t=(y-a)/h
+            return ((2*t**3-3*t**2+1)*v+(t**3-2*t**2+t)*h*tangent[i]
+                +(-2*t**3+3*t**2)*w+(t**3-t**2)*h*tangent[i+1])
+    return keys[0][1] if y<keys[0][0] else keys[-1][1]
+
+def loft(name,lo,hi,first,last):
+    fy,ty=P["front_y_mm"],P["tail_y_mm"]
+    span=ty-fy
+    # Parametric width/height stations; body aft width tapers quadratically.
+    def shape(y):
+        t=(y-fy)/span
+        width=interp([(0,.035),(.045,.49),(.12,.88),(.24,1),(.36,.99),(.47,.92),(.62,.78),(.76,.57),(.88,.36),(.96,.17),(1,.012)],t)*P["half_width_mm"]
+        h=interp([(0,.075),(.045,.63),(.13,.94),(.24,1),(.37,.98),(.50,.94),(.64,.79),(.78,.65),(.89,.57),(.95,.43),(.98,.23),(1,.025)],t)*P["body_height_mm"]
+        heel=interp([(0,9.5),(.045,3.5),(.10,0),(.91,0),(.945,3.5),(.975,15),(1,27)],t)
+        return width,h,heel
+    # Round the edges of each seam; the flat base remains flat where the
+    # envelope touches the bed. Longitudinal slices avoid faceted shoulders.
+    steps=max(14,round((hi-lo)*2))
+    ys=[lo+(hi-lo)*i/steps for i in range(steps+1)]
+    vv=[];ff=[];n=64
+    lowangle=-math.asin(.40/.60)
+    for i,y in enumerate(ys):
+        w,h,heel=shape(y)
+        edge=min((y-lo) if not first else 100,(hi-y) if not last else 100)
+        if edge<1.4:
+            # Gentle rounded break at each matching joint face.
+            taper=1-.055*(1-edge/1.4)**2
+            w*=taper;h*=taper
+        for k in range(n):
+            theta=lowangle+(math.pi-2*lowangle)*k/(n-1)
+            vv.append((w*math.cos(theta),y,heel+h*(.40+.60*math.sin(theta))))
+    for i in range(len(ys)-1):
+        for k in range(n):
+            ff.append((i*n+k,i*n+(k+1)%n,(i+1)*n+(k+1)%n,(i+1)*n+k))
+    ff.append(tuple(reversed(range(n))));ff.append(tuple((len(ys)-1)*n+k for k in range(n)))
+    obj=mesh_obj(name,vv,ff)
+    active(obj);bpy.ops.object.mode_set(mode="EDIT");bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.normals_make_consistent(inside=False);bpy.ops.object.mode_set(mode="OBJECT")
+    return obj
+
+def wave_band(o,base,accent,y0,y1,zbase,width):
+    # Closed, gently curving solid cutter: one continuous crest wraps the
+    # rounded breast and sweeps down along each side. Shared boolean interface.
+    nx,ny=24,40
+    vv=[];faces=[]
+    for layer in (-1,1):
+        for iy in range(ny+1):
+            y=y0+(y1-y0)*iy/ny
+            t=(y-y0)/(y1-y0)
+            for ix in range(nx+1):
+                x=-46+92*ix/nx
+                centre=zbase+3.3*math.sin(t*math.pi*1.35)-3.5*(abs(x)/28)**1.7
+                thickness=width*(.82+.18*math.sin(math.pi*t))
+                vv.append((x,y,centre+layer*thickness/2))
+    count=(nx+1)*(ny+1)
+    for iy in range(ny):
+        for ix in range(nx):
+            a=iy*(nx+1)+ix
+            b=a+1;c=a+nx+2;d=a+nx+1
+            faces.append((d,c,b,a));faces.append((a+count,b+count,c+count,d+count))
+    boundary=list(range(nx+1))+[iy*(nx+1)+nx for iy in range(1,ny+1)]+[ny*(nx+1)+ix for ix in range(nx-1,-1,-1)]+[iy*(nx+1) for iy in range(ny-1,0,-1)]
+    for i,a in enumerate(boundary):
+        b=boundary[(i+1)%len(boundary)]
+        faces.append((a,b,b+count,a+count))
+    cutter=mesh_obj("Curved lime wave cutter",vv,faces)
+    active(cutter);bpy.ops.object.mode_set(mode="EDIT");bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.normals_make_consistent(inside=False);bpy.ops.object.mode_set(mode="OBJECT")
+    accent_o=boolop(duplicate(o),cutter,"INTERSECT",False)
+    base_o=boolop(o,cutter,"DIFFERENCE")
+    return {base:base_o,accent:accent_o}
+
+gap=P["shell_gap_mm"]
 body=[]
 for i in range(len(JOINTS)+1):
-    lo=P["front_y_mm"] if i==0 else JOINTS[i-1]+4.9
-    hi=P["tail_y_mm"] if i==len(JOINTS) else JOINTS[i]-7.0
-    centre=(lo+hi)/2
-    t=i/len(JOINTS)
-    radius=P["half_width_mm"]*(1-.67*t*t)
-    height=P["body_height_mm"]*(1-.42*t*t)
-    # Keep flat-bottom contact at every shell; keep clipped section faces rounded in profile.
-    y_radius=(hi-lo)*(.79 if i not in (0,len(JOINTS)) else .69)
-    shell=ell("Parabolic shell "+str(i+1),(0,centre,height*.39),(radius,y_radius,height*.65),seg=56,rings=32)
-    shell=clip(shell,lo,hi)
-    if i==len(JOINTS):
-        tail=ell("Upswept tail",(0,hi-7,10),(radius*.68,10,6.8),rot=(33,0,0),seg=40,rings=24)
-        tail=clip(tail,lo,hi)
-        shell=boolop(shell,tail,"UNION")
+    lo=P["front_y_mm"] if i==0 else JOINTS[i-1]+gap/2
+    hi=P["tail_y_mm"] if i==len(JOINTS) else JOINTS[i]-gap/2
+    shell=loft("Contoured shell "+str(i+1),lo,hi,i==0,i==len(JOINTS))
+    # A close seam means the eye projects into the fore shell's envelope.
+    # The lower relief clears the eye; the upper, narrower relief clears the
+    # projecting pin cap and bridge while leaving the eye firmly attached.
     if i>0:
         joint=JOINTS[i-1]
+        roof=lathe("Rear cap relief",0,joint,[(RING_HEIGHT-.02,5.7),(12.8,5.7),(15,3.0)])
+        shell=boolop(shell,roof,"DIFFERENCE")
         shell=boolop(shell,ring_for(joint),"UNION")
         shell=cut_ring_bore(shell,joint)
     if i<len(JOINTS):
         joint=JOINTS[i]
+        # Chamfered internal roof above the moving eye; no enlarged outside gap.
+        relief=lathe("Forward eye relief",0,joint,[(-.8,7.1),(RING_HEIGHT+AXIAL,7.1),
+                (RING_HEIGHT+AXIAL+2.4,4.7),(RING_HEIGHT+AXIAL+5.5,1.6)])
+        shell=boolop(shell,relief,"DIFFERENCE")
         shell=union([shell,pin_for(joint),bridge_for(joint)])
     if i==0:
-        # Correctly seated head and two removable swing-out wing lugs.
-        shell=add_peg(shell,0,P["head_y_mm"],P["head_seat_z_mm"],12,3.5,6)
-        for s in (-1,1):
-            # Sloping/rounded side lug reaches the body using a generous overlap.
-            lug=ell("Wing seat support",(s*25,P["wing_y_mm"],7.6),(10,9,9.0),seg=40,rings=24)
-            lug=clip(lug,lo,hi)
+        # Close-fitted swivel neck, with discreet raised wing seats instead of
+        # oversized low lugs. Both plugs remain removable for reliable printing.
+        # Open circular recess lets the head nest inside the breast without
+        # colliding as it swivels. Maintain a planar bearing seat.
+        z=P["head_seat_z_mm"]
+        shell=boolop(shell,lathe("Nested swivel recess",0,P["head_y_mm"],
+            [(z,15.5),(z+6.0,18.0),(z+9.0,18.0)]),"DIFFERENCE")
+        shell=add_peg(shell,0,P["head_y_mm"],z,11.5,3.5,6)
+        for side in (-1,1):
+            lug=ell("Sculpted wing shoulder",(side*22.4,P["wing_y_mm"],10.8),(9.0,8.0,6.8),seg=48,rings=28)
             shell=boolop(shell,lug,"UNION")
-            shell=add_peg(shell,s*P["wing_x_mm"],P["wing_y_mm"],P["wing_seat_z_mm"],5.8,2.7,4.5)
+            shell=add_peg(shell,side*P["wing_x_mm"],P["wing_y_mm"],P["wing_seat_z_mm"],5.1,2.7,4.5)
     shell.name="Physical body link "+str(i+1)
     body.append(shell)
 
@@ -258,7 +343,9 @@ print_objs=[] # (physical part name, colour, object)
 for i,o in enumerate(body):
     if i==0:
         # Keep crest safely above the pin/eye geometry and away from the bed.
-        regions=stripe_split(o,"navy","lime",17,4.2,6,centre_y=-32)
+        regions=wave_band(o,"navy","lime",-60,-7,17.0,5.7)
+    elif i==2:
+        regions=wave_band(o,"navy","lime",8,40,8.5,3.5)
     else:
         regions={("lime" if i%2 else "navy"):o}
     for c,q in regions.items():
@@ -289,7 +376,7 @@ colour_layer(head_col,"navy",union([ell("Pupil",(s*8.2-.4,-24.0,20.3),(2.65,1.65
 colour_layer(head_col,"grey",union([ell("Pupil glint",(s*8.2-1.15,-25,21.5),(.9,.8,1.1),seg=24,rings=16) for s in (-1,1)]))
 # Bold lettering adapted to the cap's surface with solid extrusion.
 curve=bpy.data.curves.new("SwimTayka","FONT");curve.body="SwimTayka";curve.align_x="CENTER";curve.align_y="CENTER"
-curve.size=4.8;curve.extrude=.65;curve.bevel_depth=.05;curve.bevel_resolution=1
+curve.size=5.3;curve.extrude=.65;curve.bevel_depth=.05;curve.bevel_resolution=1
 for path in ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf","/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"]:
     if Path(path).exists():curve.font=bpy.data.fonts.load(path);break
 txt=bpy.data.objects.new("Cap lettering",curve);bpy.context.collection.objects.link(txt)
@@ -307,13 +394,18 @@ for c,o in head_col.items():
 # Print wings flat, with a blind hole in each wing root. Fit onto the body's
 # two vertical pegs so the wings can swing out and detach without forcing.
 for side in (-1,1):
-    root=ell("Wing root",(0,0,3.5),(5.6,6.5,6.0),seg=40,rings=24)
-    shell=ell("Swept wing",(side*7.2,6.4,4.8),(11,15,7.2),rot=(6,0,side*-25),seg=48,rings=28)
-    wing=voxel_union([root,shell],.35,3)
-    # Trim protrusions towards the body, leaving room around the pivot.
-    wing=boolop(wing,box("Wing inner trim",(side*48,0,30),(104,100,60)),"INTERSECT")
+    # Sculpted swept teardrop wing, with a taller outside surface and a
+    # tapered aft tip. The underside remains flat for the separate print.
+    root=ell("Wing pivot root",(side*1.1,0,7.7),(4.9,7.0,9.1),seg=48,rings=28)
+    shell=ell("Swept wing",(side*4.6,11.8,6.0),(5.0,17.5,7.5),rot=(-18,0,side*-15),seg=56,rings=32)
+    tip=ell("Wing tapered tip",(side*6.6,23.4,3.0),(3.3,8.4,3.6),rot=(-11,0,side*12),seg=40,rings=24)
+    wing=voxel_union([root,shell,tip],.31,4)
+    wing=boolop(wing,box("Wing inner trim",(side*48,0,30),(101.0,100,60)),"INTERSECT")
     wing=socket(wing,2.7+P["plug_clearance_mm"],5.1)
-    regions=stripe_split(wing,"navy","lime",5.4,2.7,12)
+    regions=wave_band(wing,"navy","lime",-10,35,5.7,3.1)
+    # Decorative grey pivot button, contained in the fin so it cannot detach.
+    button=ell("Grey pivot button",(side*5.3,0,8.7),(1.3,3.1,3.1),seg=32,rings=20)
+    colour_layer(regions,"grey",button)
     for c,o in regions.items():
         if o is not None:print_objs.append(("wing-left" if side==-1 else "wing-right",c,o))
 
@@ -341,7 +433,10 @@ def finish(o):
         loose=[v for v in bm.verts if not v.link_faces]
         if loose:bmesh.ops.delete(bm,geom=loose,context="VERTS")
         bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces))
-        bm.to_mesh(o.data);o.data.update()
+    for edge in bm.edges:
+        if edge.is_manifold:
+            edge.smooth=edge.calc_face_angle(0.0)<math.radians(38)
+    bm.to_mesh(o.data);o.data.update()
     bm.free()
 for _,_,o in print_objs:finish(o)
 
@@ -443,20 +538,20 @@ def aim(o,point):o.rotation_euler=(Vector(point)-o.location).to_track_quat("-Z",
 def light(name,loc,power,size):
     d=bpy.data.lights.new(name,type="AREA");d.energy=power;d.shape="DISK";d.size=size
     o=bpy.data.objects.new(name,d);bpy.context.collection.objects.link(o);o.location=loc;aim(o,(0,0,25))
-light("Key",(100,-150,200),950000,125);light("Fill",(-130,-70,110),550000,100);light("Rim",(70,140,160),1100000,100)
+light("Key",(100,-150,200),560000,125);light("Fill",(-130,-70,110),310000,100);light("Rim",(70,140,160),650000,100)
 camera=bpy.data.cameras.new("Preview");cam=bpy.data.objects.new("Preview",camera);bpy.context.collection.objects.link(cam)
-cam.location=(165,-205,150);aim(cam,(0,0,37));camera.type="ORTHO";camera.ortho_scale=164
-scene=bpy.context.scene;scene.camera=cam;scene.render.engine="CYCLES";scene.cycles.device="CPU";scene.cycles.samples=28
-scene.cycles.use_denoising=False;scene.world.color=(.14,.14,.14)
+cam.location=(180,-200,146);aim(cam,(0,0,33));camera.type="ORTHO";camera.ortho_scale=143
+scene=bpy.context.scene;scene.camera=cam;scene.render.engine="CYCLES";scene.cycles.device="CPU";scene.cycles.samples=40
+scene.cycles.use_denoising=False;scene.world.color=(.10,.10,.10)
 scene.render.resolution_x=1000;scene.render.resolution_y=1000;scene.render.resolution_percentage=100
 scene.render.image_settings.file_format="PNG";scene.render.filepath=str(OUT/"Tayka_Flex_Preview.png")
-scene.view_settings.view_transform="AgX";bpy.ops.render.render(write_still=True)
+scene.view_settings.view_transform="Standard";scene.view_settings.look="None";scene.view_settings.exposure=-.60;bpy.ops.render.render(write_still=True)
 
 # A second render shows exactly what will be placed on the A1 print plate.
 for part,c,o in print_objs:
     if part in placements:
         a,b=placements[part];translate(o,Vector(a)-Vector(b))
-cam.location=(0,0,210);aim(cam,(0,0,0));camera.ortho_scale=190
+cam.location=(0,0,210);aim(cam,(0,0,0));camera.ortho_scale=198
 scene.cycles.samples=18
 scene.render.filepath=str(OUT/"Tayka_Flex_Print_Layout.png")
 bpy.ops.render.render(write_still=True)

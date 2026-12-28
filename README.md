@@ -85,3 +85,5 @@ The existing [MIT licence](LICENSE) applies to the repository's original files. 
 ### Tayka Flex (articulated)
 
 [Tayka Flex](designs/swimtayka/tayka-flex/) adds a parabolic five-section articulated duck with four captive body hinges and removable rotating head/wings. The multicolour pipeline now supports a declared number of physical components and validates sampled joint motion before packaging. The 3MF is a print layout rather than the assembled preview pose; preserve the aligned colour meshes.
+
+**v0.4.0:** Tayka Flex now has a smoother continuous shell outline, narrower exterior joint gaps, curved stripes, nested head and swept wings. Its predecessor remains available in release v0.3.0.
