@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "name": "Tayka Flex - Articulated Edition",
+  "builder": "build_tayka_flex.py",
+  "assembly": "Tayka_Flex.3mf",
+  "source": "Tayka_Flex.blend",
+  "preview": "Tayka_Flex_Preview.png",
+  "preview_dimensions": [
+    1000,
+    1000
+  ],
+  "parts": [
+    {
+      "file": "parts/navy.stl",
+      "name": "navy",
+      "filament": "PETG Basic Navy Blue (30604)"
+    },
+    {
+      "file": "parts/lime.stl",
+      "name": "lime",
+      "filament": "PETG Matte Lime (35500)"
+    },
+    {
+      "file": "parts/grey.stl",
+      "name": "grey",
+      "filament": "PETG Basic Gray (30107)"
+    }
+  ],
+  "expected_surface_components": 8,
+  "joint_count": 4,
+  "joint_sweep_degrees": 8,
+  "motion_report": "joint-checks.json",
+  "source_files": [
+    "flex-parameters.json",
+    "build_tayka_flex.py"
+  ],
+  "target_length_mm": 138.46,
+  "length_tolerance_mm": 0.5,
+  "layout_preview": "Tayka_Flex_Print_Layout.png",
+  "publish_preview": true
+}

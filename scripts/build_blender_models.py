@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Discover procedural Blender builds; validate and publish aligned colour assemblies."""
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -31,6 +32,10 @@ def model_files(manifest):
         raise ValueError("Duplicate colour names")
     result = [safe_relative(manifest[k]) for k in ("assembly", "source", "preview")]
     result.extend(safe_relative(p["file"]) for p in manifest["parts"])
+    if manifest.get("motion_report"):
+        result.append(safe_relative(manifest["motion_report"]))
+    if manifest.get("layout_preview"):
+        result.append(safe_relative(manifest["layout_preview"]))
     if len(set(result)) != len(result):
         raise ValueError("Duplicate artifact paths")
     return result
@@ -70,7 +75,7 @@ def check_3mf(path, parts, results):
         raise ValueError("3MF must contain all aligned meshes as one assembly")
 
 
-def check_connected(paths):
+def check_connected(paths, expected=1):
     """Check exact exported vertex contact across all colour surfaces."""
     parents = []
     index = {}
@@ -102,10 +107,59 @@ def check_connected(paths):
                 parents[find(c)] = find(a)
     components = len({find(i) for i in range(len(parents))})
     dimensions = [b-a for a,b in zip(*bounds)]
-    if components != 1:
-        raise ValueError(f"Colour surfaces do not form one exact-contact assembly ({components} components)")
+    if components != expected:
+        raise ValueError(f"Expected {expected} exact-contact physical components, found {components}")
     return {"surface_components": components, "dimensions_mm": dimensions,
             "contact_method": "Exact shared STL vertices; not a slicer or physical print guarantee"}
+
+
+def source_files(manifest):
+    return [safe_relative(name) for name in manifest.get("source_files", [])]
+
+
+def validate_motion(directory, manifest):
+    """Require the authored joint-count, clearances and zero sampled collisions."""
+    if not manifest.get("motion_report"):
+        return None
+    data = json.loads((directory / safe_relative(manifest["motion_report"])).read_text())
+    count = manifest["joint_count"]
+    if (data["status"] != "passed" or data["joint_count"] != count
+        or len(data["body_joints"]) != count
+        or {joint["joint"] for joint in data["body_joints"]} != set(range(1, count+1))):
+        raise ValueError("Motion report has the wrong joint count or status")
+    def clearance(value, threshold):
+        return isinstance(value, (int, float)) and math.isfinite(value) and value >= threshold
+    def samples(values, expected_angles, angle_key):
+        if ({row[angle_key] for row in values} != set(expected_angles)
+            or len(values) != len(expected_angles)
+            or any(row["triangle_intersections"] != 0 for row in values)):
+            raise ValueError("Motion check is missing a required position or found a collision")
+    sweep = manifest["joint_sweep_degrees"]
+    for joint in data["body_joints"]:
+        if not (clearance(joint["radial_clearance_mm"], .4)
+                and clearance(joint["axial_clearance_mm"], .5)
+                and clearance(joint["retention_margin_mm"], .5)):
+            raise ValueError("Joint clearance or retention margin is too small")
+        samples(joint["simulated_positions"], [-sweep,-sweep/2,0,sweep/2,sweep], "angle_deg")
+    samples(data["whole_chain_poses"], [-sweep,0,sweep], "angle_per_joint_deg")
+    bases = data["print_layout_base_z_mm"]
+    if (data["print_layout_intersections"] != 0
+        or len(bases) != manifest["expected_surface_components"]
+        or any(not math.isfinite(z) or abs(z) > .01 for z in bases.values())):
+        raise ValueError("Print layout has intersections or misplaced components")
+    if not clearance(data["plug_clearance_mm"], .3):
+        raise ValueError("Removable pivot clearance is too small")
+    plugs = data["removable_pivot_checks"]
+    if len(plugs)!=3 or {p["part"] for p in plugs} != {"head","wing-left","wing-right"}:
+        raise ValueError("Missing removable pivot checks")
+    for plug in plugs:
+        samples(plug["simulated_positions"], [-15,-8,0,8,15], "angle_deg")
+    dimensions = data["assembled_dimensions_mm"]
+    if len(dimensions)!=3 or not all(clearance(x, 1) for x in dimensions):
+        raise ValueError("Invalid assembled dimensions")
+    if abs(dimensions[1]-manifest["target_length_mm"]) > manifest.get("length_tolerance_mm", .15):
+        raise ValueError("Articulated assembled length differs from manifest")
+    return data
 
 
 def validate_package(directory, manifest):
@@ -123,14 +177,20 @@ def validate_package(directory, manifest):
             raise ValueError(f"{part['file']}: {result['errors']}")
     check_3mf(directory / safe_relative(manifest["assembly"]), manifest["parts"], results)
     validate_png(directory / safe_relative(manifest["preview"]), *manifest["preview_dimensions"])
-    assembly = check_connected([directory / safe_relative(p["file"]) for p in manifest["parts"]])
-    if abs(max(assembly["dimensions_mm"])-manifest["target_length_mm"]) > .15:
+    if manifest.get("layout_preview"):
+        validate_png(directory / safe_relative(manifest["layout_preview"]), *manifest["preview_dimensions"])
+    expected = manifest.get("expected_surface_components", 1)
+    assembly = check_connected([directory / safe_relative(p["file"]) for p in manifest["parts"]], expected)
+    motion = validate_motion(directory, manifest)
+    if motion is None and abs(max(assembly["dimensions_mm"])-manifest["target_length_mm"]) > .15:
         raise ValueError("Assembly size does not match manifest")
     warnings = [warning for result in results.values() for warning in result["warnings"]]
     if any(x > 256 for x in assembly["dimensions_mm"]):
+        if motion is not None:
+            raise ValueError("Articulated print layout exceeds A1 nominal build volume")
         warnings.append("Assembly exceeds A1 nominal build volume; check orientation in slicer")
     return {"status": "warning" if warnings else "passed", "model": manifest["name"],
-            "parts": results, "assembly": assembly, "warnings": warnings,
+            "parts": results, "assembly": assembly, "motion": motion, "warnings": warnings,
             "scope": "Mesh topology, exact vertex contact and 3MF component structure. Not overlap, slicing, mechanical or toy-safety certification."}
 
 
@@ -158,8 +218,10 @@ def build_all():
                 dest = target / file
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(directory / file, dest)
-            for file in ("blender-model.json", "README.md"):
-                shutil.copyfile(manifest_path.parent / file, target / file)
+            for file in [Path("blender-model.json"), Path("README.md")] + source_files(manifest):
+                dest = target / file
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(manifest_path.parent / file, dest)
             (target / "validation.json").write_text(json.dumps(report, indent=2) + "\n")
             print(f"{relative}: {report['status']} | {report['assembly']}", flush=True)
     return len(manifests)
@@ -173,3 +235,4 @@ if __name__ == "__main__":
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
             f.write(f"\n## Blender multicolour models\n\n{count} model(s) validated. Download the multicolour-models artifact for aligned STLs, 3MF, Blender source, previews and model reports.\n")
+

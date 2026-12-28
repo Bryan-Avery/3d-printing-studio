@@ -100,7 +100,7 @@ def package_all(artifact_dir, output_dir, version, licence):
     if multi.exists() and not manifests:
         raise ValueError("Multicolour artifact has no model manifests")
     if manifests:
-        from build_blender_models import model_files
+        from build_blender_models import model_files, source_files, validate_motion, safe_relative
         members = {}
         for mf in manifests:
             directory = mf.parent
@@ -109,11 +109,13 @@ def package_all(artifact_dir, output_dir, version, licence):
             report = json.loads((directory / "validation.json").read_text())
             expected_parts = {p["file"] for p in manifest["parts"]}
             if (report["status"] not in ("passed", "warning")
-                or report["assembly"]["surface_components"] != 1
+                or report["assembly"]["surface_components"] != manifest.get("expected_surface_components", 1)
                 or set(report["parts"]) != expected_parts
                 or any(r["status"] not in ("passed", "warning") or r["errors"] for r in report["parts"].values())):
                 raise ValueError(f"Unvalidated multicolour model {mf}")
-            for rel in required + [Path("blender-model.json"), Path("README.md"), Path("validation.json")]:
+            if manifest.get("motion_report") and validate_motion(directory, manifest) != report.get("motion"):
+                raise ValueError(f"Motion validation report does not match {mf}")
+            for rel in required + source_files(manifest) + [Path("blender-model.json"), Path("README.md"), Path("validation.json")]:
                 path = directory / rel
                 if not path.is_file() or not path.stat().st_size:
                     raise ValueError(f"Missing release file {path}")
@@ -126,11 +128,17 @@ def package_all(artifact_dir, output_dir, version, licence):
                 raise ValueError("Duplicate release model name")
             shutil.copyfile(directory / manifest["assembly"], direct)
             assets.append(direct)
+            if manifest.get("publish_preview"):
+                preview = output_dir / f"{slug}-v{version}.png"
+                if preview.exists():
+                    raise ValueError("Duplicate release preview name")
+                shutil.copyfile(directory / safe_relative(manifest["preview"]), preview)
+                assets.append(preview)
         archive = output_dir / f"multicolour-models-v{version}.zip"
         make_zip(archive, members, licence)
         assets.append(archive)
         notes += f"\n## Multicolour Blender models ({len(manifests)})\n\n"
-        notes += "The multicolour ZIP contains aligned colour STLs, 3MF assemblies, editable .blend files, actual renders and validation reports. Direct 3MF downloads are also provided. These are geometrical models, not sliced Bambu Studio print projects; verify AMS colours and supports.\n"
+        notes += "The multicolour ZIP contains aligned colour STLs, 3MF assemblies, editable .blend files, actual renders and validation reports. Direct 3MF downloads are also provided. These are geometrical models, not sliced Bambu Studio print projects; verify AMS colours and supports. Articulated models include joint motion reports and parameter files. Keep the print layout intact and inspect joint gaps before printing.\n"
     if not assets:
         raise ValueError("Release contains no validated models")
     with (output_dir / "SHA256SUMS.txt").open("w", encoding="utf-8") as stream:
@@ -159,3 +167,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

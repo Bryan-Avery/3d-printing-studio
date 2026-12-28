@@ -80,3 +80,8 @@ Binaries are generated, not committed. The 3MF assembly does not encode Bambu St
 ## Licence
 
 The existing [MIT licence](LICENSE) applies to the repository's original files. Only contribute designs and assets that you have the right to share. Check the suitability of each model for its intended use before printing or relying on it.
+
+
+### Tayka Flex (articulated)
+
+[Tayka Flex](designs/swimtayka/tayka-flex/) adds a parabolic five-section articulated duck with four captive body hinges and removable rotating head/wings. The multicolour pipeline now supports a declared number of physical components and validates sampled joint motion before packaging. The 3MF is a print layout rather than the assembled preview pose; preserve the aligned colour meshes.

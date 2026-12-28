@@ -50,6 +50,14 @@ class MulticolourPackageTests(unittest.TestCase):
         for asset in assets:
             self.assertIn(hashlib.sha256(asset.read_bytes()).hexdigest() + "  " + asset.name, checksums)
 
+    def test_optional_direct_preview(self):
+        self.manifest["publish_preview"] = True
+        (self.directory / "blender-model.json").write_text(json.dumps(self.manifest))
+        assets = package_all(self.input, self.output, "0.2.0", self.licence)
+        preview = self.output / "swimtayka-wave-rider-v0.2.0.png"
+        self.assertIn(preview, assets)
+        self.assertEqual(preview.read_bytes(), (self.directory / "duck.png").read_bytes())
+
     def test_disconnected_part(self):
         self.report["assembly"]["surface_components"] = 2
         self.write_report()
@@ -84,3 +92,4 @@ class MulticolourPackageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

@@ -54,3 +54,8 @@ Import the 3MF, or select all matching colour STLs together when importing into 
 STL contains geometry but not a complete printer setup. Save a 3MF project from Bambu Studio when you need to retain slicing settings. Verify settings again before printing on a different machine.
 
 Do not publish private information, third-party models without permission, or printer credentials in this public repository.
+
+
+## Articulated models
+
+Keep the supplied print layout aligned. Read each model's joint clearance and assembly notes, inspect the sliced layers to make sure moving gaps are open, and prevent support material from fusing pins or sockets. Test on the real printer before distributing. Models with removable parts are decorative prototypes, not certified toys.
