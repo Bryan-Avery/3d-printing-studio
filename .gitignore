@@ -13,3 +13,8 @@ tmp/
 *.gcode.3mf
 *.bgcode
 *.stl.tmp
+
+# Local release packaging and Python caches
+release-input/
+release-assets/
+__pycache__/

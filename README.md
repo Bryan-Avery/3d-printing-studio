@@ -63,6 +63,12 @@ python3 scripts/generate_previews.py
 
 On headless Linux, use `xvfb-run -a -s "-screen 0 1280x1024x24" python3 scripts/generate_previews.py` with OpenSCAD, Xvfb and software OpenGL installed. The images are written to `build/previews/`. They show the exported geometry, not the colour, layer paths, supports or finish of a physical print.
 
+## Download releases
+
+Get versioned, non-expiring model downloads from the [GitHub Releases page](https://github.com/Bryan-Avery/3d-printing-studio/releases). Each release includes STL and PNG ZIP files, the validation JSON report and SHA-256 checksums. GitHub also provides the tagged source archives.
+
+The `VERSION` file contains the intended release version (major.minor.patch). To publish a new release, update it in a commit on `main` (for example, `0.1.0` to `0.2.0`). After export, validation and previews succeed, the workflow publishes that version and tags the exact commit. Subsequent builds of the same published version skip release creation; existing releases are not overwritten. Pull requests and manual dispatches only build artifacts, never publish releases. Use a version bump on `main` for a new public release. Use the Actions tab for intermediate builds.
+
 ## Licence
 
 The existing [MIT licence](LICENSE) applies to the repository's original files. Only contribute designs and assets that you have the right to share. Check the suitability of each model for its intended use before printing or relying on it.

@@ -30,6 +30,12 @@ After a successful export and mesh validation, the workflow renders a PNG of eac
 
 For a local preview run after exporting and validating models, use `python3 scripts/generate_previews.py`. On headless Linux run it inside Xvfb with working software OpenGL. Preview images are saved in `build/previews/`, not committed to the repository. A preview is a geometric visual reference, not a sliced simulation of the print.
 
+## Downloadable releases
+
+For versioned downloads, use the repository's Releases tab. Download the STL ZIP, extract it, then import the chosen model into Bambu Studio. PNG previews and validation reports are separate assets. SHA-256 checksums are included for download integrity.
+
+To publish a new version, update `VERSION` on `main`. Releases are created only after model exports, validation and previews succeed. Published versions are not automatically replaced. A failed release can be retried on its original push workflow; if a draft already exists, review it before retrying rather than automatically overwriting it.
+
 ## Bambu Lab A1
 
 - Nominal build volume: 256 × 256 × 256 mm.

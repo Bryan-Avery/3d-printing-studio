@@ -7,6 +7,7 @@ on:
       - 'designs/**'
       - 'libraries/**'
       - 'scripts/**'
+      - 'VERSION'
       - '.github/workflows/export-stl.yml'
   pull_request:
     branches: [main]
@@ -14,6 +15,7 @@ on:
       - 'designs/**'
       - 'libraries/**'
       - 'scripts/**'
+      - 'VERSION'
       - '.github/workflows/export-stl.yml'
   workflow_dispatch:
 
@@ -24,6 +26,8 @@ jobs:
   export:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      count: ${{ steps.export.outputs.count }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -34,7 +38,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends openscad xvfb xauth libgl1-mesa-dri
           openscad --version
-      - name: Test export, mesh and preview validation
+      - name: Test export, mesh, preview and release packaging
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
       - name: Render and validate models
         id: export
@@ -71,3 +75,67 @@ jobs:
           path: build/previews/
           if-no-files-found: error
           retention-days: 30
+
+  release:
+    name: Publish versioned model release
+    needs: export
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.export.outputs.count != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: model-release
+      cancel-in-progress: false
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check release version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(python3 -c 'from pathlib import Path; from scripts.package_release import read_version; print("v" + read_version(Path("VERSION")))')
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if is_draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft'); then
+            if [[ "$is_draft" == "true" ]]; then
+              echo "::error::A draft release already exists for $tag. Review or remove it before retrying."
+              exit 1
+            fi
+            echo "Release $tag already published; increment VERSION for a new release."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag_refs=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
+          tag_sha=$(printf '%s\n' "$tag_refs" | awk '$2 ~ /\^\{\}$/ {peeled=$1} NR==1 {first=$1} END {print (peeled ? peeled : first)}')
+          if [[ -n "$tag_sha" && "$tag_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $tag already refers to a different commit. Increment VERSION."
+            exit 1
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      - name: Download validated artifacts
+        if: steps.version.outputs.publish == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          path: release-input
+      - name: Package release downloads
+        if: steps.version.outputs.publish == 'true'
+        run: python3 scripts/package_release.py --input release-input --output release-assets
+      - name: Publish GitHub Release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "3D Printing Studio $TAG" --notes-file release-assets/release-notes.md \
+            "release-assets/stl-models-$TAG.zip" \
+            "release-assets/model-previews-$TAG.zip" \
+            "release-assets/model-validation-$TAG.json" \
+            release-assets/SHA256SUMS.txt
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,assets
+          printf '\n## Published model release\n\n[Download %s](https://github.com/%s/releases/tag/%s)\n' "$TAG" "$GITHUB_REPOSITORY" "$TAG" >> "$GITHUB_STEP_SUMMARY"
