@@ -1,0 +1,50 @@
+name: Test Tayka Flex A1 slicing
+on:
+  push:
+    branches: [test/tayka-flex-a1-slicing]
+    paths:
+      - '.github/workflows/test-a1-slice.yml'
+      - 'print-profiles/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  slice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run existing geometry and release tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Download official Bambu Studio and released model
+        run: |
+          mkdir -p "$RUNNER_TEMP/bambu" test-results
+          gh release download v0.4.0 --repo "$GITHUB_REPOSITORY" --pattern swimtayka-tayka-flex-v0.4.0.3mf --dir test-results
+          gh release download v02.09.02.65 --repo bambulab/BambuStudio --pattern '*ubuntu24.04*.AppImage' --dir "$RUNNER_TEMP/bambu"
+          cd "$RUNNER_TEMP/bambu"
+          chmod +x ./*.AppImage
+          ./*.AppImage --appimage-extract > /dev/null
+          find squashfs-root -name 'Bambu Lab A1 0.4 nozzle.json'
+      - name: Prepare Bambu A1 multicolour PETG test project
+        run: python3 print-profiles/prepare-a1-test.py "$RUNNER_TEMP/bambu/squashfs-root" test-results/swimtayka-tayka-flex-v0.4.0.3mf test-results
+      - name: Slice with Bambu Studio
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1 libglu1-mesa libgtk-3-0t64 libwebkit2gtk-4.1-0
+          studio="$RUNNER_TEMP/bambu/squashfs-root/AppRun"
+          xvfb-run -a "$studio" --help > test-results/cli-help.txt 2>&1
+          cd test-results
+          xvfb-run -a "$studio" --debug 2 --arrange 0 --allow-multicolor-oneplate --slice 0 --outputdir "$PWD" --export-3mf a1-sliced-test.3mf a1-test-input.3mf 2>&1 | tee slice.log
+      - name: Check sliced plate, colours and support features
+        run: python3 print-profiles/verify-a1-slice.py test-results/a1-sliced-test.3mf | tee test-results/slice-report.txt
+      - name: Store private test run evidence (no release)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tayka-flex-a1-slicing-evidence
+          path: test-results/
+          retention-days: 7
