@@ -6,6 +6,7 @@ A collection of parametric 3D models, OpenSCAD designs and print-ready files for
 
 | Directory | Purpose |
 | --- | --- |
+| `designs/calibration/` | Test prints and dimensional calibration models |
 | `designs/household/` | Everyday objects and household parts |
 | `designs/swimtayka/` | SwimTayka medals, keyrings and other original designs |
 | `designs/automotive/` | Non-safety-critical vehicle accessories |
@@ -16,7 +17,8 @@ A collection of parametric 3D models, OpenSCAD designs and print-ready files for
 | `exports/3mf/` | Saved Bambu Studio projects and 3MF models |
 | `print-profiles/` | Printer and material settings |
 | `documentation/` | Instructions and design notes |
-| `.github/workflows/` | Reserved for future STL build and validation workflows |
+| `scripts/` | Automated export and validation scripts |
+| `.github/workflows/` | STL build and validation workflows |
 
 ## Getting started
 
@@ -31,7 +33,19 @@ See [Design and printing guide](documentation/printing-guide.md) for conventions
 
 ## Automation
 
-The workflow directory is ready for future automated STL generation. No GitHub Actions workflows are enabled yet.
+The **Generate STL files** workflow runs when models, shared libraries or the exporter change on the main branch, on relevant pull requests, or when manually dispatched from the [Actions tab](https://github.com/Bryan-Avery/3d-printing-studio/actions).
+
+It checks out the source on a GitHub-hosted Ubuntu runner, renders each `.scad` design with OpenSCAD and validates the generated binary STL files. The `stl-models` ZIP artifact is retained for 30 days. Open a successful run and download it from **Artifacts**. Paths inside the artifact mirror the model categories.
+
+A 20 mm calibration cube is included as a first working example. Keep shared modules under `libraries/`; every `.scad` file in `designs/` must render a standalone 3D model.
+
+To render locally with OpenSCAD installed:
+
+```sh
+python3 scripts/export_stl.py
+```
+
+Output is saved under `build/stl/`, not committed back into Git. The exporter checks structural integrity of binary STL files, not whether they are manifold, dimensionally accurate, or safe for their intended use. Always preview in Bambu Studio before printing.
 
 ## Licence
 

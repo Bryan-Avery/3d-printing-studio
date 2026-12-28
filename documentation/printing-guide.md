@@ -5,7 +5,7 @@
 - Use descriptive, lower-case, hyphenated filenames (for example, `cable-clip.scad`).
 - Create a subdirectory for each model as it grows. Keep its source, measurements and design notes together.
 - Use millimetres, put adjustable dimensions near the top of OpenSCAD files and document assumptions.
-- Keep reusable modules under `libraries/`.
+- Keep reusable modules under `libraries/`. Every `.scad` file under `designs/` is treated as a standalone printable entry point by CI.
 - Mirror the model's category under `exports/stl/` and `exports/3mf/` when saving exports.
 
 ## Exporting a model
@@ -17,6 +17,12 @@ openscad -o exports/stl/model.stl designs/household/model.scad
 ```
 
 Replace the illustrative paths with the actual model and output names.
+
+## Automated export
+
+Push design or library changes to `main` or open a pull request. The Generate STL files GitHub Actions workflow exports every design to a binary STL, preserving its relative directory. Download the `stl-models` artifact from the successful workflow run, unzip it and open the requested model in Bambu Studio. Artifacts are retained for 30 days; no STL binary is pushed back to the repository automatically.
+
+For a local batch build, run `python3 scripts/export_stl.py` from the repository root with OpenSCAD installed and available on the PATH. On headless Linux use `xvfb-run -a python3 scripts/export_stl.py`. The exporter writes to `build/stl/`. Delete obsolete local output if a source was renamed or removed. Basic binary STL validation is not a printability or safety certification.
 
 ## Bambu Lab A1
 

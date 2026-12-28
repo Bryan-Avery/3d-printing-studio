@@ -1,0 +1,49 @@
+name: Generate STL files
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'designs/**'
+      - 'libraries/**'
+      - 'scripts/**'
+      - '.github/workflows/export-stl.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'designs/**'
+      - 'libraries/**'
+      - 'scripts/**'
+      - '.github/workflows/export-stl.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install OpenSCAD
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openscad xvfb xauth
+          openscad --version
+      - name: Test STL validation
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Render and validate models
+        id: export
+        run: xvfb-run -a python3 scripts/export_stl.py
+      - name: Upload STL files
+        if: steps.export.outputs.count != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: stl-models
+          path: build/stl/
+          if-no-files-found: error
+          retention-days: 30
