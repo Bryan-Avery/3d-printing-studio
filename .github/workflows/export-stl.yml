@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       count: ${{ steps.export.outputs.count }}
+      blender_count: ${{ steps.blender.outputs.count || '0' }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -76,10 +77,45 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Discover Blender models
+        id: blender-discovery
+        run: |
+          if find designs -name blender-model.json -print -quit | grep -q .; then
+            echo "has_models=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_models=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install pinned Blender 4.3.2
+        if: steps.blender-discovery.outputs.has_models == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core libxrender1 libxi6 libxxf86vm1 libgl1
+          cd "$RUNNER_TEMP"
+          base=https://download.blender.org/release/Blender4.3
+          archive=blender-4.3.2-linux-x64.tar.xz
+          curl --fail --location --retry 3 --output "$archive" "$base/$archive"
+          curl --fail --location --retry 3 --output blender-4.3.2.sha256 "$base/blender-4.3.2.sha256"
+          grep -F "$archive" blender-4.3.2.sha256 | sha256sum --check -
+          tar -xf "$archive"
+          echo "$RUNNER_TEMP/blender-4.3.2-linux-x64" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/blender-4.3.2-linux-x64/blender" --version
+      - name: Build and validate Blender multicolour models
+        id: blender
+        if: steps.blender-discovery.outputs.has_models == 'true'
+        run: python3 scripts/build_blender_models.py
+      - name: Upload Blender multicolour model packages
+        if: steps.blender.outputs.count != '' && steps.blender.outputs.count != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: multicolour-models
+          path: build/multicolour/
+          if-no-files-found: error
+          retention-days: 30
+
   release:
     name: Publish versioned model release
     needs: export
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.export.outputs.count != '0'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.export.outputs.count != '0' || needs.export.outputs.blender_count != '0')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -131,11 +167,9 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
+          mapfile -d '' assets < <(find release-assets -maxdepth 1 -type f ! -name release-notes.md -print0 | sort -z)
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "3D Printing Studio $TAG" --notes-file release-assets/release-notes.md \
-            "release-assets/stl-models-$TAG.zip" \
-            "release-assets/model-previews-$TAG.zip" \
-            "release-assets/model-validation-$TAG.json" \
-            release-assets/SHA256SUMS.txt
+            "${assets[@]}"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,assets
           printf '\n## Published model release\n\n[Download %s](https://github.com/%s/releases/tag/%s)\n' "$TAG" "$GITHUB_REPOSITORY" "$TAG" >> "$GITHUB_STEP_SUMMARY"

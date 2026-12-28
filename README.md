@@ -69,6 +69,14 @@ Get versioned, non-expiring model downloads from the [GitHub Releases page](http
 
 The `VERSION` file contains the intended release version (major.minor.patch). To publish a new release, update it in a commit on `main` (for example, `0.1.0` to `0.2.0`). After export, validation and previews succeed, the workflow publishes that version and tags the exact commit. Subsequent builds of the same published version skip release creation; existing releases are not overwritten. Pull requests and manual dispatches only build artifacts, never publish releases. Use a version bump on `main` for a new public release. Use the Actions tab for intermediate builds.
 
+## Multicolour Blender models
+
+[Tayka the Wave Rider](designs/swimtayka/wave-rider/) is the first Blender-based multicolour mascot, designed for the A1 Combo. A `blender-model.json` manifest specifies the procedural builder and generated assembly, aligned colour region STLs, editable Blender file and preview.
+
+The workflow installs a checksum-verified Blender 4.3.2 release only when Blender manifests exist, runs the builder headlessly, validates each colour mesh, verifies one connected colour assembly, checks 3MF components and the generated PNG, and publishes the full `multicolour-models` artifact. Versioned releases additionally contain a multicolour ZIP and direct model 3MF downloads. Normal OpenSCAD builds continue unchanged.
+
+Binaries are generated, not committed. The 3MF assembly does not encode Bambu Studio printer settings; use the actual printer, material profiles and AMS slot assignments when slicing. The colour geometry checks do not replace physical print testing.
+
 ## Licence
 
 The existing [MIT licence](LICENSE) applies to the repository's original files. Only contribute designs and assets that you have the right to share. Check the suitability of each model for its intended use before printing or relying on it.

@@ -36,6 +36,12 @@ For versioned downloads, use the repository's Releases tab. Download the STL ZIP
 
 To publish a new version, update `VERSION` on `main`. Releases are created only after model exports, validation and previews succeed. Published versions are not automatically replaced. A failed release can be retried on its original push workflow; if a draft already exists, review it before retrying rather than automatically overwriting it.
 
+## Blender multicolour assemblies
+
+For a Blender design, put the procedural Python builder, a `blender-model.json` manifest and a README together below `designs/`. Use Blender 4.3.2 and output to the `WAVE_OUT` environment directory. Run `python3 scripts/build_blender_models.py` from a clean repository with Blender installed. The workflow builds, validates and publishes matching colour STLs, a standard 3MF assembly, Blender source and actual colour previews.
+
+Import the 3MF, or select all matching colour STLs together when importing into Bambu Studio and choose to load as a single multipart object. Assign materials/AMS slots, then save a printer-specific 3MF project after checking the settings and sliced preview. Do not import the components separately and re-centre each one.
+
 ## Bambu Lab A1
 
 - Nominal build volume: 256 × 256 × 256 mm.

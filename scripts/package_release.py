@@ -79,13 +79,81 @@ def package(artifact_dir, output_dir, version, licence):
     return assets
 
 
+def package_all(artifact_dir, output_dir, version, licence):
+    """Support legacy single-colour releases and optional multicolour packages."""
+    assets = []
+    stls = relative_files(artifact_dir / "stl-models", ".stl")
+    if stls:
+        assets.extend(package(artifact_dir, output_dir, version, licence))
+        notes = (output_dir / "release-notes.md").read_text(encoding="utf-8")
+    else:
+        if relative_files(artifact_dir / "model-previews", ".png"):
+            raise ValueError("Single-colour previews have no STL files")
+        report_file = artifact_dir / "model-validation" / "report.json"
+        if report_file.exists() and json.loads(report_file.read_text())["models"]:
+            raise ValueError("Single-colour validation report has no STL files")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        notes = f"# 3D Printing Studio v{version}\n\n"
+
+    multi = artifact_dir / "multicolour-models"
+    manifests = sorted(multi.rglob("blender-model.json"))
+    if multi.exists() and not manifests:
+        raise ValueError("Multicolour artifact has no model manifests")
+    if manifests:
+        from build_blender_models import model_files
+        members = {}
+        for mf in manifests:
+            directory = mf.parent
+            manifest = json.loads(mf.read_text())
+            required = model_files(manifest)
+            report = json.loads((directory / "validation.json").read_text())
+            expected_parts = {p["file"] for p in manifest["parts"]}
+            if (report["status"] not in ("passed", "warning")
+                or report["assembly"]["surface_components"] != 1
+                or set(report["parts"]) != expected_parts
+                or any(r["status"] not in ("passed", "warning") or r["errors"] for r in report["parts"].values())):
+                raise ValueError(f"Unvalidated multicolour model {mf}")
+            for rel in required + [Path("blender-model.json"), Path("README.md"), Path("validation.json")]:
+                path = directory / rel
+                if not path.is_file() or not path.stat().st_size:
+                    raise ValueError(f"Missing release file {path}")
+                members[path.relative_to(multi).as_posix()] = path
+            slug = "-".join(directory.relative_to(multi).parts)
+            if not re.fullmatch(r"[a-z0-9-]+", slug):
+                raise ValueError("Use lower-case hyphenated Blender design directories")
+            direct = output_dir / f"{slug}-v{version}.3mf"
+            if direct.exists():
+                raise ValueError("Duplicate release model name")
+            shutil.copyfile(directory / manifest["assembly"], direct)
+            assets.append(direct)
+        archive = output_dir / f"multicolour-models-v{version}.zip"
+        make_zip(archive, members, licence)
+        assets.append(archive)
+        notes += f"\n## Multicolour Blender models ({len(manifests)})\n\n"
+        notes += "The multicolour ZIP contains aligned colour STLs, 3MF assemblies, editable .blend files, actual renders and validation reports. Direct 3MF downloads are also provided. These are geometrical models, not sliced Bambu Studio print projects; verify AMS colours and supports.\n"
+    if not assets:
+        raise ValueError("Release contains no validated models")
+    with (output_dir / "SHA256SUMS.txt").open("w", encoding="utf-8") as stream:
+        for asset in assets:
+            digest = hashlib.sha256()
+            with asset.open("rb") as data:
+                for block in iter(lambda: data.read(1024*1024), b""):
+                    digest.update(block)
+            stream.write(f"{digest.hexdigest()}  {asset.name}\n")
+    notes = notes.replace("SHA-256 integrity checksums of the three downloads", "SHA-256 integrity checksums of all model downloads")
+    if not stls:
+        notes += "\nSHA256SUMS.txt lists integrity checksums for the downloads.\n"
+    (output_dir / "release-notes.md").write_text(notes,encoding="utf-8")
+    return assets
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     version = read_version(ROOT / "VERSION")
-    for asset in package(args.input, args.output, version, ROOT / "LICENSE"):
+    for asset in package_all(args.input, args.output, version, ROOT / "LICENSE"):
         print(f"Packaged {asset.name}")
 
 

@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "name": "Tayka the Wave Rider",
+  "builder": "build_wave_rider.py",
+  "assembly": "Tayka_Wave_Rider.3mf",
+  "source": "Tayka_Wave_Rider.blend",
+  "preview": "Tayka_Wave_Rider_Preview.png",
+  "preview_dimensions": [
+    1000,
+    1000
+  ],
+  "parts": [
+    {
+      "file": "parts/navy.stl",
+      "name": "navy",
+      "filament": "PETG Basic Navy Blue (30604)"
+    },
+    {
+      "file": "parts/lime.stl",
+      "name": "lime",
+      "filament": "PETG Matte Lime (35500)"
+    },
+    {
+      "file": "parts/grey.stl",
+      "name": "grey",
+      "filament": "PETG Basic Gray (30107)"
+    }
+  ],
+  "target_length_mm": 90
+}
