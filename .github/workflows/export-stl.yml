@@ -32,9 +32,9 @@ jobs:
       - name: Install OpenSCAD
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends openscad xvfb xauth
+          sudo apt-get install -y --no-install-recommends openscad xvfb xauth libgl1-mesa-dri
           openscad --version
-      - name: Test STL validation
+      - name: Test export, mesh and preview validation
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
       - name: Render and validate models
         id: export
@@ -56,5 +56,18 @@ jobs:
         with:
           name: stl-models
           path: build/stl/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Render 3D preview images
+        if: steps.export.outputs.count != '0'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" python3 scripts/generate_previews.py
+      - name: Upload preview images
+        if: steps.export.outputs.count != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-previews
+          path: build/previews/
           if-no-files-found: error
           retention-days: 30

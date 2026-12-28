@@ -51,6 +51,18 @@ Download the `model-validation` artifact for per-model triangle counts, dimensio
 
 Validation uses exact exported vertex coordinates; it does not repair models or fully detect self-intersections, inter-shell orientation problems, mechanical suitability or printability. Always preview in Bambu Studio before printing.
 
+### 3D previews
+
+Every successful model validation run with at least one model also renders a 1200 × 900 PNG at a consistent oblique, orthographic viewing angle. The renderer imports the validated STL mesh, rather than rerendering the original OpenSCAD source. The `model-previews` artifact mirrors the STL directory structure and is retained for 30 days. STL files and validation reports are uploaded separately before preview generation.
+
+To generate previews locally after export and validation:
+
+```sh
+python3 scripts/generate_previews.py
+```
+
+On headless Linux, use `xvfb-run -a -s "-screen 0 1280x1024x24" python3 scripts/generate_previews.py` with OpenSCAD, Xvfb and software OpenGL installed. The images are written to `build/previews/`. They show the exported geometry, not the colour, layer paths, supports or finish of a physical print.
+
 ## Licence
 
 The existing [MIT licence](LICENSE) applies to the repository's original files. Only contribute designs and assets that you have the right to share. Check the suitability of each model for its intended use before printing or relying on it.

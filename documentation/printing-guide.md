@@ -24,6 +24,12 @@ Push design or library changes to `main` or open a pull request. The Generate ST
 
 For a local batch build, run `python3 scripts/export_stl.py` from the repository root with OpenSCAD installed and available on the PATH. On headless Linux use `xvfb-run -a python3 scripts/export_stl.py`. The exporter writes to `build/stl/`. Delete obsolete local output if a source was renamed or removed. Then run `python3 scripts/validate_models.py` to check mesh topology and dimensions (report: `build/validation/report.json`). The CI job publishes a separate `model-validation` artifact and blocks STL publication when required checks fail. Open boundaries, non-manifold topology, duplicate or degenerate triangles, inconsistent winding and non-positive signed volume are errors. Dimensions exceeding 256 mm along any model axis are warnings, not automatic rejection. Exact exported coordinates are used; the checks do not certify absence of self-intersections, correct shell nesting, mechanical suitability or printability.
 
+## 3D preview images
+
+After a successful export and mesh validation, the workflow renders a PNG of each STL and publishes the `model-previews` artifact. Download the ZIP from the same Actions run as the STL files. Previews are generated at 1200 × 900 pixels using a fixed camera rotation and automatic framing for each model.
+
+For a local preview run after exporting and validating models, use `python3 scripts/generate_previews.py`. On headless Linux run it inside Xvfb with working software OpenGL. Preview images are saved in `build/previews/`, not committed to the repository. A preview is a geometric visual reference, not a sliced simulation of the print.
+
 ## Bambu Lab A1
 
 - Nominal build volume: 256 × 256 × 256 mm.
