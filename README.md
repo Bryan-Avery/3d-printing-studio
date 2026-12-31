@@ -91,3 +91,5 @@ The existing [MIT licence](LICENSE) applies to the repository's original files. 
 ## Saved print projects
 
 - [SwimTayka Open Water Tag](exports/3mf/swimtayka/open-water-tag/) — single-colour keyring with cut-out logo and swimmer motif; original 3MF, preview and extracted STL.
+- [SwimTayka FROGS Challenge Winner 2027](exports/3mf/swimtayka/frogs-challenge-winner-2027/) - four-colour frog trophy, original 3MF, preview and AMS Lite setup.
+- [Bambu A1 filament inventory](print-profiles/bambu-a1-filament-inventory.md) - available PLA Basic and PLA Matte colours.
